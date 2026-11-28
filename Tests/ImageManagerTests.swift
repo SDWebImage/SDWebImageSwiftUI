@@ -40,4 +40,37 @@ class ImageManagerTests: XCTestCase {
         sub.cancel()
         self.waitForExpectations(timeout: 10, handler: nil)
     }
+
+    func testImageManagerProgressDispatchesToMainThread() throws {
+        let expectation = self.expectation(description: "ImageManager progress on main thread")
+        let imageUrl = URL(string: "https://example.com/test.png")
+        let imageManager = ImageManager()
+        
+        class MockLoader: NSObject, SDImageLoader {
+            func canRequestImage(for url: URL?) -> Bool { true }
+            func requestImage(with url: URL?, options: SDWebImageOptions = [], context: [SDWebImageContextOption : Any]?, progress: SDImageLoaderProgressBlock?, completed: SDImageLoaderCompletedBlock? = nil) -> SDWebImageOperation? {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    progress?(50, 100, url)
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        completed?(nil, nil, nil, true)
+                    }
+                }
+                return nil
+            }
+            func shouldBlockFailedURL(with url: URL, error: Error) -> Bool { false }
+        }
+        
+        let mockManager = SDWebImageManager(cache: SDImageCache.shared, loader: MockLoader())
+        
+        imageManager.setOnProgress { receivedSize, expectedSize in
+            XCTAssertTrue(Thread.isMainThread)
+            XCTAssertEqual(imageManager.indicatorStatus.progress, 0.5)
+            XCTAssertEqual(receivedSize, 50)
+            XCTAssertEqual(expectedSize, 100)
+            expectation.fulfill()
+        }
+        
+        imageManager.load(url: imageUrl, context: [.customManager: mockManager])
+        self.waitForExpectations(timeout: 5, handler: nil)
+    }
 }

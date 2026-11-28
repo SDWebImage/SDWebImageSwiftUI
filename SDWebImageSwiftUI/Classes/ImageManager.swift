@@ -86,20 +86,18 @@ public final class ImageManager : ObservableObject {
         self.indicatorStatus.progress = 0
         currentOperation = manager.loadImage(with: url, options: options, context: context, progress: { [weak self] (receivedSize, expectedSize, _) in
             // This block may be called in non-main thread
-            guard let self = self else {
-                return
-            }
             let progress: Double
             if (expectedSize > 0) {
                 progress = Double(receivedSize) / Double(expectedSize)
             } else {
                 progress = 0
             }
-            self.indicatorStatus.progress = progress
-            if let progressBlock = self.progressBlock {
-                DispatchQueue.main.async {
-                    progressBlock(receivedSize, expectedSize)
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else {
+                    return
                 }
+                self.indicatorStatus.progress = progress
+                self.progressBlock?(receivedSize, expectedSize)
             }
         }) { [weak self] (image, data, error, cacheType, finished, _) in
             guard let self = self else {
