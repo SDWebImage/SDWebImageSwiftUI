@@ -103,29 +103,31 @@ public final class ImageManager : ObservableObject {
                 self.progressBlock?(receivedSize, expectedSize)
             }
         }) { [weak self] (image, data, error, cacheType, finished, _) in
-            guard let self = self, self.loadToken == currentToken else {
-                return
-            }
-            if let error = error as? SDWebImageError, error.code == .cancelled {
-                // Ignore user cancelled
-                // There are race condition when quick scroll
-                // Indicator modifier disapper and trigger `WebImage.body`
-                // So previous View struct call `onDisappear` and cancel the currentOperation
-                return
-            }
-            withTransaction(self.transaction) {
-                self.image = image
-                self.error = error
-                self.isIncremental = !finished
-                if finished {
-                    self.imageData = data
-                    self.cacheType = cacheType
-                    self.indicatorStatus.isLoading = false
-                    self.indicatorStatus.progress = 1
-                    if let image = image {
-                        self.successBlock?(image, data, cacheType)
-                    } else {
-                        self.failureBlock?(error ?? NSError())
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, self.loadToken == currentToken else {
+                    return
+                }
+                if let error = error as? SDWebImageError, error.code == .cancelled {
+                    // Ignore user cancelled
+                    // There are race condition when quick scroll
+                    // Indicator modifier disapper and trigger `WebImage.body`
+                    // So previous View struct call `onDisappear` and cancel the currentOperation
+                    return
+                }
+                withTransaction(self.transaction) {
+                    self.image = image
+                    self.error = error
+                    self.isIncremental = !finished
+                    if finished {
+                        self.imageData = data
+                        self.cacheType = cacheType
+                        self.indicatorStatus.isLoading = false
+                        self.indicatorStatus.progress = 1
+                        if let image = image {
+                            self.successBlock?(image, data, cacheType)
+                        } else {
+                            self.failureBlock?(error ?? NSError())
+                        }
                     }
                 }
             }

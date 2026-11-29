@@ -120,4 +120,71 @@ class ImageManagerTests: XCTestCase {
         
         self.waitForExpectations(timeout: 5, handler: nil)
     }
+
+    func testImageManagerCompletionSerializesAfterProgress() throws {
+        let expectation = self.expectation(description: "Completion runs after progress and sets progress to 1")
+        let imageUrl = URL(string: "https://example.com/progress_complete.png")
+        let imageManager = ImageManager()
+        
+        class MockLoader: NSObject, SDImageLoader {
+            func canRequestImage(for url: URL?) -> Bool { true }
+            func requestImage(with url: URL?, options: SDWebImageOptions = [], context: [SDWebImageContextOption : Any]?, progress: SDImageLoaderProgressBlock?, completed: SDImageLoaderCompletedBlock? = nil) -> SDWebImageOperation? {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    progress?(50, 100, url)
+                    completed?(PlatformImage(), Data(), nil, true)
+                }
+                return nil
+            }
+            func shouldBlockFailedURL(with url: URL, error: Error) -> Bool { false }
+        }
+        
+        let mockManager = SDWebImageManager(cache: SDImageCache.shared, loader: MockLoader())
+        var progressValues: [Double] = []
+        imageManager.setOnProgress { receivedSize, expectedSize in
+            progressValues.append(imageManager.indicatorStatus.progress)
+        }
+        imageManager.setOnSuccess { image, data, cacheType in
+            XCTAssertTrue(Thread.isMainThread)
+            XCTAssertEqual(imageManager.indicatorStatus.progress, 1)
+            XCTAssertFalse(imageManager.indicatorStatus.isLoading)
+            // Wait an additional runloop turn to confirm no subsequent progress updates overwrite it
+            DispatchQueue.main.async {
+                XCTAssertEqual(imageManager.indicatorStatus.progress, 1)
+                expectation.fulfill()
+            }
+        }
+        
+        imageManager.load(url: imageUrl, options: [.fromLoaderOnly], context: [.customManager: mockManager])
+        self.waitForExpectations(timeout: 5, handler: nil)
+    }
+
+    func testImageManagerCompletionRunsOnMainQueueWithCustomCallbackQueue() throws {
+        let expectation = self.expectation(description: "Completion dispatches to main queue when custom callback queue is set")
+        let imageUrl = URL(string: "https://example.com/custom_queue.png")
+        let imageManager = ImageManager()
+        
+        class MockLoader: NSObject, SDImageLoader {
+            func canRequestImage(for url: URL?) -> Bool { true }
+            func requestImage(with url: URL?, options: SDWebImageOptions = [], context: [SDWebImageContextOption : Any]?, progress: SDImageLoaderProgressBlock?, completed: SDImageLoaderCompletedBlock? = nil) -> SDWebImageOperation? {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    completed?(PlatformImage(), Data(), nil, true)
+                }
+                return nil
+            }
+            func shouldBlockFailedURL(with url: URL, error: Error) -> Bool { false }
+        }
+        
+        let mockManager = SDWebImageManager(cache: SDImageCache.shared, loader: MockLoader())
+        let callbackQueue = SDCallbackQueue.global
+        
+        imageManager.setOnSuccess { image, data, cacheType in
+            XCTAssertTrue(Thread.isMainThread)
+            XCTAssertEqual(imageManager.indicatorStatus.progress, 1)
+            XCTAssertFalse(imageManager.indicatorStatus.isLoading)
+            expectation.fulfill()
+        }
+        
+        imageManager.load(url: imageUrl, options: [.fromLoaderOnly], context: [.customManager: mockManager, .callbackQueue: callbackQueue])
+        self.waitForExpectations(timeout: 5, handler: nil)
+    }
 }

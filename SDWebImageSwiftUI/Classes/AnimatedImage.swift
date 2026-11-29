@@ -22,6 +22,7 @@ public final class AnimatedImageCoordinator: NSObject {
     public var userInfo: [AnyHashable : Any]?
     
     var imageLoading = AnimatedLoadingModel()
+    var loadToken: Int = 0
 }
 
 /// Data Binding Object, only properties in this object can support changes from user with @State and refresh
@@ -244,6 +245,8 @@ public struct AnimatedImage : PlatformViewRepresentable {
     }
     
     func loadImage(_ view: AnimatedImageViewWrapper, context: Context) {
+        context.coordinator.loadToken &+= 1
+        let currentToken = context.coordinator.loadToken
         context.coordinator.imageLoading.isLoading = true
         let webOptions = imageModel.webOptions
         if webOptions.contains(.delayPlaceholder) {
@@ -253,7 +256,6 @@ public struct AnimatedImage : PlatformViewRepresentable {
         }
         var webContext = imageModel.webContext ?? [:]
         webContext[.animatedImageClass] = SDAnimatedImage.self
-        let currentURL = imageModel.url
         view.wrapped.sd_internalSetImage(with: imageModel.url, placeholderImage: imageModel.placeholderImage, options: webOptions, context: webContext, setImageBlock: nil, progress: { (receivedSize, expectedSize, _) in
             let progress: Double
             if (expectedSize > 0) {
@@ -262,7 +264,7 @@ public struct AnimatedImage : PlatformViewRepresentable {
                 progress = 0
             }
             DispatchQueue.main.async {
-                guard context.coordinator.imageLoading.imageURL == currentURL else {
+                guard context.coordinator.loadToken == currentToken else {
                     return
                 }
                 context.coordinator.imageLoading.progress = progress
@@ -376,6 +378,7 @@ public struct AnimatedImage : PlatformViewRepresentable {
     }
     
     static func dismantleView(_ view: AnimatedImageViewWrapper, coordinator: Coordinator) {
+        coordinator.loadToken &+= 1
         view.wrapped.sd_cancelCurrentImageLoad()
         #if os(macOS)
         view.wrapped.animates = false
