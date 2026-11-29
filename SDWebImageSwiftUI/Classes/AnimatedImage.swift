@@ -271,18 +271,26 @@ public struct AnimatedImage : PlatformViewRepresentable {
                 self.imageHandler.progressBlock?(receivedSize, expectedSize)
             }
         }) { (image, data, error, cacheType, finished, _) in
-            context.coordinator.imageLoading.image = image
-            context.coordinator.imageLoading.isLoading = false
-            context.coordinator.imageLoading.progress = 1
-            if let image = image {
-                self.imageModel.placeholderView?.isHidden = true
-                self.imageHandler.successBlock?(image, data, cacheType)
-            } else {
-                self.imageModel.placeholderView?.isHidden = false
-                self.imageHandler.failureBlock?(error ?? NSError())
+            DispatchQueue.main.async {
+                guard context.coordinator.loadToken == currentToken else {
+                    return
+                }
+                if finished {
+                    context.coordinator.loadToken &+= 1
+                }
+                context.coordinator.imageLoading.image = image
+                context.coordinator.imageLoading.isLoading = false
+                context.coordinator.imageLoading.progress = 1
+                if let image = image {
+                    self.imageModel.placeholderView?.isHidden = true
+                    self.imageHandler.successBlock?(image, data, cacheType)
+                } else {
+                    self.imageModel.placeholderView?.isHidden = false
+                    self.imageHandler.failureBlock?(error ?? NSError())
+                }
+                // Finished loading, async
+                finishUpdateView(view, context: context)
             }
-            // Finished loading, async
-            finishUpdateView(view, context: context)
         }
     }
     

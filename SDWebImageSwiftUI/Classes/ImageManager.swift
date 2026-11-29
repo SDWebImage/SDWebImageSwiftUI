@@ -119,6 +119,7 @@ public final class ImageManager : ObservableObject {
                     self.error = error
                     self.isIncremental = !finished
                     if finished {
+                        self.loadToken &+= 1
                         self.imageData = data
                         self.cacheType = cacheType
                         self.indicatorStatus.isLoading = false
