@@ -60,6 +60,7 @@ public final class ImageManager : ObservableObject {
     weak var currentOperation: SDWebImageOperation? = nil
 
     var currentURL: URL?
+    private var loadToken: Int = 0
     var transaction = Transaction()
     var successBlock: ((PlatformImage, Data?, SDImageCacheType) -> Void)?
     var failureBlock: ((Error) -> Void)?
@@ -81,6 +82,8 @@ public final class ImageManager : ObservableObject {
         if (currentOperation != nil && currentURL == url) {
             return
         }
+        loadToken &+= 1
+        let currentToken = loadToken
         currentURL = url
         self.indicatorStatus.isLoading = true
         self.indicatorStatus.progress = 0
@@ -93,14 +96,14 @@ public final class ImageManager : ObservableObject {
                 progress = 0
             }
             DispatchQueue.main.async { [weak self] in
-                guard let self = self else {
+                guard let self = self, self.loadToken == currentToken else {
                     return
                 }
                 self.indicatorStatus.progress = progress
                 self.progressBlock?(receivedSize, expectedSize)
             }
         }) { [weak self] (image, data, error, cacheType, finished, _) in
-            guard let self = self else {
+            guard let self = self, self.loadToken == currentToken else {
                 return
             }
             if let error = error as? SDWebImageError, error.code == .cancelled {
@@ -131,6 +134,7 @@ public final class ImageManager : ObservableObject {
     
     /// Cancel the current url loading
     public func cancel() {
+        loadToken &+= 1
         if let operation = currentOperation {
             operation.cancel()
             currentOperation = nil

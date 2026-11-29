@@ -253,6 +253,7 @@ public struct AnimatedImage : PlatformViewRepresentable {
         }
         var webContext = imageModel.webContext ?? [:]
         webContext[.animatedImageClass] = SDAnimatedImage.self
+        let currentURL = imageModel.url
         view.wrapped.sd_internalSetImage(with: imageModel.url, placeholderImage: imageModel.placeholderImage, options: webOptions, context: webContext, setImageBlock: nil, progress: { (receivedSize, expectedSize, _) in
             let progress: Double
             if (expectedSize > 0) {
@@ -261,6 +262,9 @@ public struct AnimatedImage : PlatformViewRepresentable {
                 progress = 0
             }
             DispatchQueue.main.async {
+                guard context.coordinator.imageLoading.imageURL == currentURL else {
+                    return
+                }
                 context.coordinator.imageLoading.progress = progress
                 self.imageHandler.progressBlock?(receivedSize, expectedSize)
             }

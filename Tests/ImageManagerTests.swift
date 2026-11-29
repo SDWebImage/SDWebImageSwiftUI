@@ -73,4 +73,47 @@ class ImageManagerTests: XCTestCase {
         imageManager.load(url: imageUrl, context: [.customManager: mockManager])
         self.waitForExpectations(timeout: 5, handler: nil)
     }
+
+    func testImageManagerStaleProgressIgnoredOnCancellation() throws {
+        let expectation = self.expectation(description: "Cancelled progress ignored")
+        let imageUrl = URL(string: "https://example.com/cancelled.png")
+        let imageManager = ImageManager()
+        
+        var progressHandler: SDImageLoaderProgressBlock?
+        class MockDelayedLoader: NSObject, SDImageLoader {
+            var onProgressSaved: ((SDImageLoaderProgressBlock?) -> Void)?
+            func canRequestImage(for url: URL?) -> Bool { true }
+            func requestImage(with url: URL?, options: SDWebImageOptions = [], context: [SDWebImageContextOption : Any]?, progress: SDImageLoaderProgressBlock?, completed: SDImageLoaderCompletedBlock? = nil) -> SDWebImageOperation? {
+                onProgressSaved?(progress)
+                return nil
+            }
+            func shouldBlockFailedURL(with url: URL, error: Error) -> Bool { false }
+        }
+        
+        let loader = MockDelayedLoader()
+        loader.onProgressSaved = { handler in
+            progressHandler = handler
+        }
+        let mockManager = SDWebImageManager(cache: SDImageCache.shared, loader: loader)
+        
+        var progressCalled = false
+        imageManager.setOnProgress { _, _ in
+            progressCalled = true
+        }
+        
+        imageManager.load(url: imageUrl, context: [.customManager: mockManager])
+        imageManager.cancel()
+        XCTAssertEqual(imageManager.indicatorStatus.progress, 0)
+        
+        DispatchQueue.global(qos: .userInitiated).async {
+            progressHandler?(50, 100, imageUrl)
+            DispatchQueue.main.async {
+                XCTAssertFalse(progressCalled)
+                XCTAssertEqual(imageManager.indicatorStatus.progress, 0)
+                expectation.fulfill()
+            }
+        }
+        
+        self.waitForExpectations(timeout: 5, handler: nil)
+    }
 }
