@@ -101,12 +101,16 @@ class ImageManagerTests: XCTestCase {
             progressCalled = true
         }
         
-        imageManager.load(url: imageUrl, context: [.customManager: mockManager])
+        imageManager.load(url: imageUrl, options: [.fromLoaderOnly], context: [.customManager: mockManager])
+        guard let handler = progressHandler else {
+            XCTFail("Progress handler was not captured")
+            return
+        }
         imageManager.cancel()
         XCTAssertEqual(imageManager.indicatorStatus.progress, 0)
         
         DispatchQueue.global(qos: .userInitiated).async {
-            progressHandler?(50, 100, imageUrl)
+            handler(50, 100, imageUrl)
             DispatchQueue.main.async {
                 XCTAssertFalse(progressCalled)
                 XCTAssertEqual(imageManager.indicatorStatus.progress, 0)
