@@ -22,6 +22,7 @@ public final class AnimatedImageCoordinator: NSObject {
     public var userInfo: [AnyHashable : Any]?
     
     var imageLoading = AnimatedLoadingModel()
+    var loadToken: Int = 0
 }
 
 /// Data Binding Object, only properties in this object can support changes from user with @State and refresh
@@ -244,6 +245,8 @@ public struct AnimatedImage : PlatformViewRepresentable {
     }
     
     func loadImage(_ view: AnimatedImageViewWrapper, context: Context) {
+        context.coordinator.loadToken &+= 1
+        let currentToken = context.coordinator.loadToken
         context.coordinator.imageLoading.isLoading = true
         let webOptions = imageModel.webOptions
         if webOptions.contains(.delayPlaceholder) {
@@ -261,22 +264,34 @@ public struct AnimatedImage : PlatformViewRepresentable {
                 progress = 0
             }
             DispatchQueue.main.async {
+                guard context.coordinator.loadToken == currentToken else {
+                    return
+                }
                 context.coordinator.imageLoading.progress = progress
+                self.imageHandler.progressBlock?(receivedSize, expectedSize)
             }
-            self.imageHandler.progressBlock?(receivedSize, expectedSize)
         }) { (image, data, error, cacheType, finished, _) in
-            context.coordinator.imageLoading.image = image
-            context.coordinator.imageLoading.isLoading = false
-            context.coordinator.imageLoading.progress = 1
-            if let image = image {
-                self.imageModel.placeholderView?.isHidden = true
-                self.imageHandler.successBlock?(image, data, cacheType)
-            } else {
-                self.imageModel.placeholderView?.isHidden = false
-                self.imageHandler.failureBlock?(error ?? NSError())
+            DispatchQueue.main.async {
+                guard context.coordinator.loadToken == currentToken else {
+                    return
+                }
+                let isRefreshCacheHit = webOptions.contains(.refreshCached) && !webOptions.contains(.fromCacheOnly) && (cacheType == .memory || cacheType == .disk)
+                context.coordinator.imageLoading.image = image
+                context.coordinator.imageLoading.isLoading = false
+                context.coordinator.imageLoading.progress = 1
+                if let image = image {
+                    self.imageModel.placeholderView?.isHidden = true
+                    self.imageHandler.successBlock?(image, data, cacheType)
+                } else {
+                    self.imageModel.placeholderView?.isHidden = false
+                    self.imageHandler.failureBlock?(error ?? NSError())
+                }
+                if finished && !isRefreshCacheHit {
+                    context.coordinator.loadToken &+= 1
+                }
+                // Finished loading, async
+                finishUpdateView(view, context: context)
             }
-            // Finished loading, async
-            finishUpdateView(view, context: context)
         }
     }
     
@@ -372,6 +387,7 @@ public struct AnimatedImage : PlatformViewRepresentable {
     }
     
     static func dismantleView(_ view: AnimatedImageViewWrapper, coordinator: Coordinator) {
+        coordinator.loadToken &+= 1
         view.wrapped.sd_cancelCurrentImageLoad()
         #if os(macOS)
         view.wrapped.animates = false

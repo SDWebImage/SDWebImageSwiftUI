@@ -60,6 +60,7 @@ public final class ImageManager : ObservableObject {
     weak var currentOperation: SDWebImageOperation? = nil
 
     var currentURL: URL?
+    private var loadToken: Int = 0
     var transaction = Transaction()
     var successBlock: ((PlatformImage, Data?, SDImageCacheType) -> Void)?
     var failureBlock: ((Error) -> Void)?
@@ -81,50 +82,56 @@ public final class ImageManager : ObservableObject {
         if (currentOperation != nil && currentURL == url) {
             return
         }
+        loadToken &+= 1
+        let currentToken = loadToken
         currentURL = url
         self.indicatorStatus.isLoading = true
         self.indicatorStatus.progress = 0
         currentOperation = manager.loadImage(with: url, options: options, context: context, progress: { [weak self] (receivedSize, expectedSize, _) in
             // This block may be called in non-main thread
-            guard let self = self else {
-                return
-            }
             let progress: Double
             if (expectedSize > 0) {
                 progress = Double(receivedSize) / Double(expectedSize)
             } else {
                 progress = 0
             }
-            self.indicatorStatus.progress = progress
-            if let progressBlock = self.progressBlock {
-                DispatchQueue.main.async {
-                    progressBlock(receivedSize, expectedSize)
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, self.loadToken == currentToken else {
+                    return
                 }
+                self.indicatorStatus.progress = progress
+                self.progressBlock?(receivedSize, expectedSize)
             }
         }) { [weak self] (image, data, error, cacheType, finished, _) in
-            guard let self = self else {
-                return
-            }
-            if let error = error as? SDWebImageError, error.code == .cancelled {
-                // Ignore user cancelled
-                // There are race condition when quick scroll
-                // Indicator modifier disapper and trigger `WebImage.body`
-                // So previous View struct call `onDisappear` and cancel the currentOperation
-                return
-            }
-            withTransaction(self.transaction) {
-                self.image = image
-                self.error = error
-                self.isIncremental = !finished
-                if finished {
-                    self.imageData = data
-                    self.cacheType = cacheType
-                    self.indicatorStatus.isLoading = false
-                    self.indicatorStatus.progress = 1
-                    if let image = image {
-                        self.successBlock?(image, data, cacheType)
-                    } else {
-                        self.failureBlock?(error ?? NSError())
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, self.loadToken == currentToken else {
+                    return
+                }
+                if let error = error as? SDWebImageError, error.code == .cancelled {
+                    // Ignore user cancelled
+                    // There are race condition when quick scroll
+                    // Indicator modifier disapper and trigger `WebImage.body`
+                    // So previous View struct call `onDisappear` and cancel the currentOperation
+                    return
+                }
+                withTransaction(self.transaction) {
+                    self.image = image
+                    self.error = error
+                    self.isIncremental = !finished
+                    if finished {
+                        self.imageData = data
+                        self.cacheType = cacheType
+                        self.indicatorStatus.isLoading = false
+                        self.indicatorStatus.progress = 1
+                        if let image = image {
+                            self.successBlock?(image, data, cacheType)
+                        } else {
+                            self.failureBlock?(error ?? NSError())
+                        }
+                        let isRefreshCacheHit = options.contains(.refreshCached) && !options.contains(.fromCacheOnly) && (cacheType == .memory || cacheType == .disk)
+                        if !isRefreshCacheHit {
+                            self.loadToken &+= 1
+                        }
                     }
                 }
             }
@@ -133,6 +140,7 @@ public final class ImageManager : ObservableObject {
     
     /// Cancel the current url loading
     public func cancel() {
+        loadToken &+= 1
         if let operation = currentOperation {
             operation.cancel()
             currentOperation = nil
