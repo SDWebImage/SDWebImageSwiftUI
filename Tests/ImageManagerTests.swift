@@ -197,6 +197,99 @@ class ImageManagerTests: XCTestCase {
         self.waitForExpectations(timeout: 5, handler: nil)
     }
 
+    func testImageManagerRefreshCachedWithCacheNotModifiedCompletesLoading() throws {
+        let expectation = self.expectation(description: "RefreshCached with cache not modified completes loading")
+        let imageUrl = URL(string: "https://example.com/refresh_not_modified.png")
+        let imageManager = ImageManager()
+        
+        class MockNotModifiedLoader: NSObject, SDImageLoader {
+            func canRequestImage(for url: URL?) -> Bool { true }
+            func requestImage(with url: URL?, options: SDWebImageOptions = [], context: [SDWebImageContextOption : Any]?, progress: SDImageLoaderProgressBlock?, completed: SDImageLoaderCompletedBlock? = nil) -> SDWebImageOperation? {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let notModifiedError = NSError(domain: SDWebImageErrorDomain, code: SDWebImageError.cacheNotModified.rawValue, userInfo: nil)
+                    completed?(nil, nil, notModifiedError, true)
+                }
+                return nil
+            }
+            func shouldBlockFailedURL(with url: URL, error: Error) -> Bool { false }
+        }
+        
+        let cachedImage = PlatformImage()
+        let cacheKey = SDWebImageManager.shared.cacheKey(for: imageUrl)
+        SDImageCache.shared.store(cachedImage, forKey: cacheKey, toDisk: false)
+        
+        let mockManager = SDWebImageManager(cache: SDImageCache.shared, loader: MockNotModifiedLoader())
+        var completionCallCount = 0
+        
+        imageManager.setOnSuccess { image, data, cacheType in
+            completionCallCount += 1
+            XCTAssertEqual(cacheType, .memory)
+            XCTAssertFalse(imageManager.indicatorStatus.isLoading)
+            XCTAssertEqual(imageManager.indicatorStatus.progress, 1)
+        }
+        
+        imageManager.load(url: imageUrl, options: [.refreshCached], context: [.customManager: mockManager])
+        
+        // Wait and confirm that loading remains complete (not hanging in isLoading == true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            XCTAssertEqual(completionCallCount, 1)
+            XCTAssertFalse(imageManager.indicatorStatus.isLoading)
+            XCTAssertEqual(imageManager.indicatorStatus.progress, 1)
+            expectation.fulfill()
+        }
+        self.waitForExpectations(timeout: 5, handler: nil)
+    }
+
+    func testImageManagerRefreshCachedWithFromCacheOnlyCompletesLoading() throws {
+        let expectation = self.expectation(description: "RefreshCached with fromCacheOnly completes loading and drops late progress")
+        let imageUrl = URL(string: "https://example.com/refresh_from_cache_only.png")
+        let imageManager = ImageManager()
+        
+        var progressHandler: SDImageLoaderProgressBlock?
+        class MockForbiddenLoader: NSObject, SDImageLoader {
+            var onProgressSaved: ((SDImageLoaderProgressBlock?) -> Void)?
+            func canRequestImage(for url: URL?) -> Bool { true }
+            func requestImage(with url: URL?, options: SDWebImageOptions = [], context: [SDWebImageContextOption : Any]?, progress: SDImageLoaderProgressBlock?, completed: SDImageLoaderCompletedBlock? = nil) -> SDWebImageOperation? {
+                onProgressSaved?(progress)
+                return nil
+            }
+            func shouldBlockFailedURL(with url: URL, error: Error) -> Bool { false }
+        }
+        
+        let loader = MockForbiddenLoader()
+        loader.onProgressSaved = { handler in
+            progressHandler = handler
+        }
+        
+        let cachedImage = PlatformImage()
+        let cacheKey = SDWebImageManager.shared.cacheKey(for: imageUrl)
+        SDImageCache.shared.store(cachedImage, forKey: cacheKey, toDisk: false)
+        
+        let mockManager = SDWebImageManager(cache: SDImageCache.shared, loader: loader)
+        var progressCallCount = 0
+        imageManager.setOnProgress { _, _ in
+            progressCallCount += 1
+        }
+        
+        imageManager.setOnSuccess { image, data, cacheType in
+            XCTAssertEqual(cacheType, .memory)
+            XCTAssertFalse(imageManager.indicatorStatus.isLoading)
+            XCTAssertEqual(imageManager.indicatorStatus.progress, 1)
+            
+            // Attempt to deliver late progress after completion
+            progressHandler?(50, 100, imageUrl)
+            DispatchQueue.main.async {
+                XCTAssertEqual(progressCallCount, 0)
+                XCTAssertEqual(imageManager.indicatorStatus.progress, 1)
+                XCTAssertFalse(imageManager.indicatorStatus.isLoading)
+                expectation.fulfill()
+            }
+        }
+        
+        imageManager.load(url: imageUrl, options: [.refreshCached, .fromCacheOnly], context: [.customManager: mockManager])
+        self.waitForExpectations(timeout: 5, handler: nil)
+    }
+
     func testImageManagerLateProgressIgnoredAfterCompletion() throws {
         let expectation = self.expectation(description: "Late progress after completion is ignored")
         let imageUrl = URL(string: "https://example.com/late_progress.png")
