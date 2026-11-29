@@ -99,6 +99,9 @@ public final class ImageManager : ObservableObject {
                 guard let self = self, self.loadToken == currentToken else {
                     return
                 }
+                guard self.indicatorStatus.isLoading else {
+                    return
+                }
                 self.indicatorStatus.progress = progress
                 self.progressBlock?(receivedSize, expectedSize)
             }
@@ -119,11 +122,13 @@ public final class ImageManager : ObservableObject {
                     self.error = error
                     self.isIncremental = !finished
                     if finished {
-                        self.loadToken &+= 1
                         self.imageData = data
                         self.cacheType = cacheType
-                        self.indicatorStatus.isLoading = false
-                        self.indicatorStatus.progress = 1
+                        let isRefresh = options.contains(.refreshCached) && (cacheType == .memory || cacheType == .disk)
+                        if !isRefresh {
+                            self.indicatorStatus.isLoading = false
+                            self.indicatorStatus.progress = 1
+                        }
                         if let image = image {
                             self.successBlock?(image, data, cacheType)
                         } else {

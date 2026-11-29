@@ -267,6 +267,9 @@ public struct AnimatedImage : PlatformViewRepresentable {
                 guard context.coordinator.loadToken == currentToken else {
                     return
                 }
+                guard context.coordinator.imageLoading.isLoading else {
+                    return
+                }
                 context.coordinator.imageLoading.progress = progress
                 self.imageHandler.progressBlock?(receivedSize, expectedSize)
             }
@@ -275,12 +278,12 @@ public struct AnimatedImage : PlatformViewRepresentable {
                 guard context.coordinator.loadToken == currentToken else {
                     return
                 }
-                if finished {
-                    context.coordinator.loadToken &+= 1
-                }
+                let isRefresh = webOptions.contains(.refreshCached) && (cacheType == .memory || cacheType == .disk)
                 context.coordinator.imageLoading.image = image
-                context.coordinator.imageLoading.isLoading = false
-                context.coordinator.imageLoading.progress = 1
+                if !isRefresh {
+                    context.coordinator.imageLoading.isLoading = false
+                    context.coordinator.imageLoading.progress = 1
+                }
                 if let image = image {
                     self.imageModel.placeholderView?.isHidden = true
                     self.imageHandler.successBlock?(image, data, cacheType)
