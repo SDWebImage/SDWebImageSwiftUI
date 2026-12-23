@@ -5,6 +5,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Raised the minimum deployment targets to iOS 15 and watchOS 9 for Xcode project builds (including Carthage) with the 27.x SDKs only. Earlier SDKs, SwiftPM and CocoaPods are unchanged.
 
 ## [3.1.4] - 2025-11-03
 - Xcode 26 Compliant (Update SDWebImage to 5.21.1) #354

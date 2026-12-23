@@ -71,6 +71,8 @@ All issue reports, feature requests, contributions, and GitHub stars are welcome
 + watchOS 7+
 + visionOS 1+
 
+Xcode project builds (including Carthage) require iOS 15 or watchOS 9 only when using the corresponding 27.x SDK. Earlier SDKs, SwiftPM and CocoaPods retain the iOS 14 and watchOS 7 minimums.
+
 ## for SwiftUI 1.0 (iOS 13)
 
 iOS 14(macOS 11) introduce the SwiftUI 2.0, which keep the most API compatible, but changes many internal behaviors, which breaks the SDWebImageSwiftUI's function.
